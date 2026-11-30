@@ -71,6 +71,8 @@ class SignatureType(IntEnum):
     SECP256K1 = 0
     P256 = 1
     WEBAUTHN = 2
+    # A configurable account as the access key. Its owners sign for it.
+    CONFIGURABLE_ACCOUNT = 3
 
     def to_json_name(self) -> str:
         return _SIG_TYPE_JSON_NAMES[self]
@@ -80,6 +82,7 @@ _SIG_TYPE_JSON_NAMES = {
     SignatureType.SECP256K1: "secp256k1",
     SignatureType.P256: "p256",
     SignatureType.WEBAUTHN: "webAuthn",
+    SignatureType.CONFIGURABLE_ACCOUNT: "configurableAccount",
 }
 
 
@@ -768,8 +771,8 @@ class SignedKeyAuthorization:
     def decode(cls, raw: BytesLike) -> SignedKeyAuthorization:
         """Decode RLP-encoded bytes into a SignedKeyAuthorization.
 
-        Expects ``[authorization, signature]`` where ``signature`` is a 65-byte
-        secp256k1 signature.
+        Expects ``[authorization, signature]`` where ``signature`` is a
+        primitive signature or a configurable account signature.
         """
         from .types import as_bytes as _as_bytes
 
@@ -778,10 +781,10 @@ class SignedKeyAuthorization:
             raise ValueError(
                 "SignedKeyAuthorization RLP must be [authorization, signature]"
             )
-        from .signatures import parse_primitive
+        from .signatures import parse_account_signature
 
         authorization = KeyAuthorization.from_rlp(items[0])
-        signature = parse_primitive(_require_rlp_bytes(items[1]))
+        signature = parse_account_signature(_require_rlp_bytes(items[1]))
         return cls(authorization=authorization, signature=signature)
 
     def to_json(self) -> dict:
@@ -821,7 +824,7 @@ class SignedKeyAuthorization:
 
         return result
 
-    def _signature_json(self) -> dict:
+    def _signature_json(self) -> dict | str:
         from .models import Signature
 
         if isinstance(self.signature, Signature):
@@ -835,9 +838,13 @@ class SignedKeyAuthorization:
 
     def recover_signer(self) -> str:
         """Verify the signature and return the checksummed address that signed
-        this authorization (a secp256k1, P256 or WebAuthn key)."""
+        this authorization: a secp256k1, P256 or WebAuthn key, or a
+        configurable account whose owners approved it."""
+        from .configurable_account import ConfigurableAccountSignature
         from .signatures import recover_primitive
 
+        if isinstance(self.signature, ConfigurableAccountSignature):
+            return self.signature.recover_account(self.authorization.signature_hash())
         signer, _ = recover_primitive(
             self.authorization.signature_hash(), self.signature
         )
@@ -890,8 +897,9 @@ class KeychainSignature:
     @classmethod
     def from_bytes(cls, raw: BytesLike) -> KeychainSignature:
         """Parse a keychain signature (V2 ``0x04`` or V1 ``0x03``, any inner
-        signature type)."""
-        from .signatures import parse_primitive
+        signature type). Only a V2 envelope can carry a configurable account
+        signature."""
+        from .signatures import parse_account_signature, parse_primitive
         from .types import as_bytes as _as_bytes
 
         b = _as_bytes(raw)
@@ -899,9 +907,12 @@ class KeychainSignature:
             raise ValueError(f"keychain signature is too short: {len(b)} bytes")
         if b[0] not in (cls.TYPE_BYTE, cls.TYPE_BYTE_V1):
             raise ValueError(f"expected type byte 0x03 or 0x04, got {b[0]:#04x}")
+        parse_inner = (
+            parse_account_signature if b[0] == cls.TYPE_BYTE else parse_primitive
+        )
         return cls(
             root_account=b[1:21],
-            inner=parse_primitive(b[21:]),
+            inner=parse_inner(b[21:]),
             version=2 if b[0] == cls.TYPE_BYTE else 1,
         )
 
@@ -943,8 +954,11 @@ class KeychainSignature:
         Raises:
             ValueError: If the inner signature does not recover a key.
         """
+        from .configurable_account import ConfigurableAccountSignature
         from .signatures import recover_primitive
 
+        if isinstance(self.inner, ConfigurableAccountSignature):
+            return self.inner.recover_account(self.access_key_signing_hash(msg_hash))
         key_id, _ = recover_primitive(
             self.access_key_signing_hash(msg_hash), self.inner
         )
