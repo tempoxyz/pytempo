@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.0 (2026-12-10)
+
+### Minor Changes
+
+- Added `ConfigurableAccountSignature`, `ConfigurableAccountConfig` and `ConfigurableAccountOwner` for configurable account (TIP-1107) `0x05` signatures. `TempoTransaction.decode`, `parse_signature`, `recover_signer`, `KeychainSignature.from_bytes` and `SignedKeyAuthorization.decode` now read them and verify the owner approvals, where they raised `NotImplementedError` or rejected them before. Added `SignatureType.CONFIGURABLE_ACCOUNT` for an access key that is a configurable account. (by @emmajam, [#146](https://github.com/tempoxyz/pytempo/pull/146))
+- Made web3.py an optional dependency, installed with the `web3` extra (`pip install "pytempo[web3]"`). Calldata encoding now uses eth-abi directly, so building, signing and encoding transactions no longer installs web3.py and its HTTP and websocket stack. (by @brendanjryan, [#137](https://github.com/tempoxyz/pytempo/pull/137))
+
+### Patch Changes
+
+- Opened the README with a runnable TIP-20 stablecoin payment on Moderato testnet, fixed the README's testnet chain ID (42431) and RPC URL, and added package keywords and Tempo documentation links to the project metadata. (by Varun Srinivasan, [#142](https://github.com/tempoxyz/pytempo/pull/142))
+- Fixed `TempoTransaction.validate()` to reject `valid_before=0`, which encoded as no expiry and produced a transaction that never expires. (by Matthias Seitz, [#143](https://github.com/tempoxyz/pytempo/pull/143))
+- Updated the shared GitHub Actions pins used by CI. (by Shane da Silva, [#145](https://github.com/tempoxyz/pytempo/pull/145))
+- Fixed `pytempo.__version__`, which reported 0.3.1 regardless of the installed release; it now reads the installed package's version. (by @brendanjryan, [#139](https://github.com/tempoxyz/pytempo/pull/139))
+
 ## 0.7.0 (2026-10-31)
 
 ### Minor Changes
