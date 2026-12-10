@@ -123,3 +123,4 @@ The {py:class}`~pytempo.SignatureType` enum defines supported key types:
 | `SECP256K1` | 0 | Standard Ethereum signature |
 | `P256` | 1 | NIST P-256 / secp256r1 (passkeys) |
 | `WEBAUTHN` | 2 | WebAuthn / FIDO2 |
+| `CONFIGURABLE_ACCOUNT` | 3 | A configurable account (TIP-1107), whose owners sign for it |

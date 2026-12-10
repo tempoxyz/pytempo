@@ -426,9 +426,7 @@ class TempoTransaction:
         Raises:
             ValueError: If *raw* is not a valid signed Tempo transaction.
             NotImplementedError: If it is well-formed but uses something pytempo
-                cannot represent: configurable account signatures (sender,
-                keychain inner key or key authorization), or a non-empty
-                ``tempo_authorization_list``.
+                cannot represent: a non-empty ``tempo_authorization_list``.
         """
         from .keychain import KeyAuthorization, SignedKeyAuthorization
 
@@ -554,11 +552,14 @@ class TempoTransaction:
         """Recover the checksummed sender from ``sender_signature``.
 
         For a keychain signature this is its root account, once the access
-        key's inner signature has been checked to recover a key.
+        key's inner signature has been checked to recover a key. For a
+        configurable account signature it is the account, once the owner
+        approvals have been checked against the configuration it carries.
 
         Raises:
             ValueError: If there is no sender signature or it does not recover.
         """
+        from .configurable_account import ConfigurableAccountSignature
         from .keychain import KeychainSignature
 
         sig = self.sender_signature
@@ -574,6 +575,8 @@ class TempoTransaction:
         if isinstance(sig, KeychainSignature):
             sig.recover_key_id(msg_hash)
             return to_checksum_address(bytes(sig.root_account))
+        if isinstance(sig, ConfigurableAccountSignature):
+            return sig.recover_account(msg_hash)
         if isinstance(sig, Signature):
             return sig.recover(msg_hash)
         from .signatures import recover_primitive
@@ -975,11 +978,10 @@ def _decode_fee_payer_signature(item: object) -> Signature | object | None:
 
 
 def _decode_typed_signature(data: bytes, name: str) -> Any:
-    """Decode a typed (non-65-byte) P256 or WebAuthn primitive signature.
-
-    Malformed envelopes raise ValueError; well-formed configurable account
-    signatures raise NotImplementedError, since pytempo cannot represent them.
+    """Decode a typed (non-65-byte) P256, WebAuthn or configurable account
+    signature. Malformed envelopes raise ValueError.
     """
+    from .configurable_account import ConfigurableAccountSignature
     from .signatures import parse_primitive
 
     if len(data) < 2:
@@ -992,9 +994,7 @@ def _decode_typed_signature(data: bytes, name: str) -> Any:
         if not 128 <= len(body) <= _MAX_WEBAUTHN_SIGNATURE_LENGTH:
             raise ValueError(f"{name}: invalid WebAuthn signature length")
     elif type_id == _SIGNATURE_TYPE_CONFIGURABLE_ACCOUNT:
-        raise NotImplementedError(
-            f"{name}: configurable account signatures are not supported by pytempo"
-        )
+        return ConfigurableAccountSignature.from_bytes(data)
     else:
         raise ValueError(f"{name}: unknown signature type identifier {type_id:#04x}")
     return parse_primitive(data)

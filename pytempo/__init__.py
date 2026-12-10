@@ -21,6 +21,11 @@ Usage::
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _metadata_version
 
+from .configurable_account import (
+    ConfigurableAccountConfig,
+    ConfigurableAccountOwner,
+    ConfigurableAccountSignature,
+)
 from .contracts.account_keychain import AccountKeychain
 from .contracts.addresses import ACCOUNT_KEYCHAIN_ADDRESS
 from .keychain import (
@@ -113,6 +118,10 @@ __all__ = [
     "WebAuthnSignature",
     "parse_signature",
     "recover_signer",
+    # Configurable account signatures (TIP-1107)
+    "ConfigurableAccountConfig",
+    "ConfigurableAccountOwner",
+    "ConfigurableAccountSignature",
     # Keychain signing (deprecated free functions)
     "KEYCHAIN_SIGNATURE_TYPE",
     "KEYCHAIN_SIGNATURE_LENGTH",

@@ -428,7 +428,8 @@ class TestDecodeP256AndWebAuthn:
             TempoTransaction.decode(_raw(fields))
 
 
-class TestDecodeUnsupported:
+class TestDecodeMalformedConfigurableAccount:
+    # tests/test_configurable_account.py decodes well-formed ones.
     @pytest.mark.parametrize(
         "signature",
         [
@@ -437,14 +438,20 @@ class TestDecodeUnsupported:
                 b"\x04" + b"\x22" * 20 + b"\x05" + b"\x11" * 100,
                 id="keychain-configurable",
             ),
+            pytest.param(
+                b"\x03" + b"\x22" * 20 + b"\x05" + b"\x11" * 100,
+                id="keychain-v1-configurable",
+            ),
         ],
     )
     def test_configurable_account_senders(self, signature):
         fields = _fields(DECODE_MINIMAL)
         fields[-1] = signature
-        with pytest.raises(NotImplementedError, match="configurable"):
+        with pytest.raises(ValueError, match="configurable"):
             TempoTransaction.decode(_raw(fields))
 
+
+class TestDecodeUnsupported:
     def test_non_empty_tempo_authorization_list(self):
         fields = _fields(DECODE_MINIMAL)
         fields[12] = [[1337, b"\x11" * 20, 0, b"\x22" * 65]]

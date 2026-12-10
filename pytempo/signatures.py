@@ -12,6 +12,9 @@ Envelopes:
 - Keychain: ``0x03`` (V1) or ``0x04`` (V2) ``|| userAddress || inner``, where the
   inner signature is any of the above and, for V2, signs
   ``keccak256(0x04 || hash || userAddress)``.
+- Configurable account: ``0x05 || rlp([account, config, signatures])``, in
+  :mod:`pytempo.configurable_account`. A V2 Keychain envelope can carry one as
+  its inner signature.
 """
 
 from __future__ import annotations
@@ -160,7 +163,8 @@ class RecoveredSigner(NamedTuple):
     """The key that signed (checksummed): ``account`` for a primitive signature, or
     the access key inside a Keychain envelope."""
     key_type: int
-    """The signing key's type: 0 secp256k1, 1 P256, 2 WebAuthn."""
+    """The signing key's type: 0 secp256k1, 1 P256, 2 WebAuthn, or 3 for a
+    configurable account, whose owners sign for it."""
     keychain: int
     """0 for a primitive signature, or 0x03 / 0x04 for a Keychain envelope."""
 
@@ -379,8 +383,24 @@ def parse_primitive(raw: BytesLike) -> PrimitiveSignature:
     raise InvalidSignatureError(f"unknown signature type {b[0]:#04x}")
 
 
+def parse_account_signature(raw: BytesLike):  # noqa: ANN201
+    """Parse the signature of one account: a primitive signature or a
+    :class:`~pytempo.ConfigurableAccountSignature` (layout only; not verified).
+    This is what a Keychain envelope and a key authorization carry."""
+    from .configurable_account import (
+        SIGNATURE_TYPE_CONFIGURABLE_ACCOUNT,
+        ConfigurableAccountSignature,
+    )
+
+    b = as_bytes(raw)
+    if len(b) >= 2 and len(b) != 65 and b[0] == SIGNATURE_TYPE_CONFIGURABLE_ACCOUNT:
+        return ConfigurableAccountSignature.from_bytes(b)
+    return parse_primitive(b)
+
+
 def parse_signature(raw: BytesLike):  # noqa: ANN201
-    """Parse any Tempo signature envelope: a primitive signature or a
+    """Parse any Tempo signature envelope: a primitive signature, a
+    :class:`~pytempo.ConfigurableAccountSignature` or a
     :class:`~pytempo.KeychainSignature` (layout only; not verified)."""
     from .keychain import KeychainSignature
 
@@ -398,7 +418,7 @@ def parse_signature(raw: BytesLike):  # noqa: ANN201
             raise InvalidSignatureError(
                 f"invalid keychain signature: {error}"
             ) from error
-    return parse_primitive(b)
+    return parse_account_signature(b)
 
 
 def recover_primitive(
@@ -441,11 +461,18 @@ def recover_signer(msg_hash: bytes, envelope) -> RecoveredSigner:  # noqa: ANN00
 
     For a Keychain envelope this only proves that ``key_id`` signed for
     ``account``: whether the account authorized the key is on-chain state (the
-    AccountKeychain precompile) callers must check.
+    AccountKeychain precompile) callers must check. For a configurable account
+    it proves that owners of the carried configuration reached its threshold:
+    whether that configuration is the account's current one is on-chain state
+    too.
 
     Raises:
         InvalidSignatureError: If the envelope is malformed or does not verify.
     """
+    from .configurable_account import (
+        KEY_TYPE_CONFIGURABLE_ACCOUNT,
+        ConfigurableAccountSignature,
+    )
     from .keychain import KeychainSignature
 
     sig = (
@@ -456,10 +483,17 @@ def recover_signer(msg_hash: bytes, envelope) -> RecoveredSigner:  # noqa: ANN00
     if isinstance(sig, KeychainSignature):
         user = bytes(sig.root_account)
         inner_hash = keychain_v2_hash(msg_hash, user) if sig.version == 2 else msg_hash
-        key_id, key_type = recover_primitive(inner_hash, sig.inner)
+        if isinstance(sig.inner, ConfigurableAccountSignature):
+            key_id = sig.inner.recover_account(inner_hash)
+            key_type = KEY_TYPE_CONFIGURABLE_ACCOUNT
+        else:
+            key_id, key_type = recover_primitive(inner_hash, sig.inner)
         return RecoveredSigner(
             to_checksum_address(user), key_id, key_type, sig.type_byte
         )
+    if isinstance(sig, ConfigurableAccountSignature):
+        account = sig.recover_account(msg_hash)
+        return RecoveredSigner(account, account, KEY_TYPE_CONFIGURABLE_ACCOUNT, 0)
     signer, key_type = recover_primitive(msg_hash, sig)
     return RecoveredSigner(signer, signer, key_type, 0)
 
