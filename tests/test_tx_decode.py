@@ -484,3 +484,33 @@ class TestRecovery:
         for v in (signed.v, signed.v - 27):
             sig = Signature(r=signed.r, s=signed.s, v=v)
             assert sig.recover(msg_hash) == _addr(SENDER_KEY)
+
+
+@pytest.mark.parametrize("token", [None, PATH_USD])
+def test_fee_payer_envelope(token):
+    tx = _base_tx(awaiting_fee_payer=True, fee_token=token).sign(SENDER_KEY)
+    raw = tx.encode_fee_payer_envelope()
+    assert raw[0] == 0x78
+    fields = rlp.decode(raw[1:])
+    assert fields[11] == bytes(tx.sender_address)
+    assert fields[-1] == tx.sender_signature.to_bytes()
+    assert raw[:1] + rlp.encode(fields[:-1]) == tx.encode_for_signing(
+        for_fee_payer=True
+    )
+    decoded = TempoTransaction.decode_fee_payer_envelope(raw)
+    assert decoded.encode_fee_payer_envelope() == raw
+    assert decoded.encode() == tx.encode()
+    with pytest.raises(ValueError):
+        TempoTransaction.decode(raw)
+    with pytest.raises(ValueError):
+        TempoTransaction.decode_fee_payer_envelope(tx.encode())
+    fields[11] = bytes(20)
+    with pytest.raises(ValueError, match="sender mismatch"):
+        TempoTransaction.decode_fee_payer_envelope(b"\x78" + rlp.encode(fields))
+
+
+def test_handoff_requires_sponsored_sender_signature():
+    with pytest.raises(ValueError, match="sender signature"):
+        _base_tx(awaiting_fee_payer=True).encode_fee_payer_envelope()
+    with pytest.raises(ValueError, match="awaiting"):
+        _base_tx().sign(SENDER_KEY).encode_fee_payer_envelope()
