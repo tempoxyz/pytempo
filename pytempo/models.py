@@ -428,14 +428,27 @@ class TempoTransaction:
             NotImplementedError: If it is well-formed but uses something pytempo
                 cannot represent: a non-empty ``tempo_authorization_list``.
         """
+        return cls._decode(as_bytes(raw), envelope=False)
+
+    @classmethod
+    def decode_fee_payer_envelope(cls, raw: BytesLike) -> TempoTransaction:
+        """Decode a sender-signed 0x78 handoff, checking the claimed sender.
+
+        This is not a broadcastable transaction. As with decode(), callers
+        must check access key authorization against chain state.
+        """
+        return cls._decode(as_bytes(raw), envelope=True)
+
+    @classmethod
+    def _decode(cls, data: bytes, *, envelope: bool) -> TempoTransaction:
         from .keychain import KeyAuthorization, SignedKeyAuthorization
 
-        data = as_bytes(raw)
+        expected = 0x78 if envelope else _TEMPO_TX_TYPE
         if not data:
             raise ValueError("transaction is empty")
-        if data[0] != _TEMPO_TX_TYPE:
+        if data[0] != expected:
             raise ValueError(
-                f"expected transaction type {_TEMPO_TX_TYPE:#04x}, got {data[0]:#04x}"
+                f"expected transaction type {expected:#04x}, got {data[0]:#04x}"
             )
         try:
             items = rlp.decode(data[1:], strict=True)
@@ -474,7 +487,11 @@ class TempoTransaction:
         fee_token = _rlp_bytes(items[10], "fee_token")
         if fee_token and len(fee_token) != 20:
             raise ValueError(f"fee_token must be 20 bytes, got {len(fee_token)}")
-        fee_payer_signature = _decode_fee_payer_signature(items[11])
+        if envelope:
+            claimed = _rlp_address(items[11], "sender_address")
+            fee_payer_signature = _AWAITING_FEE_PAYER
+        else:
+            fee_payer_signature = _decode_fee_payer_signature(items[11])
 
         auth_list = _rlp_list(items[12], "tempo_authorization_list")
         for i, entry in enumerate(auth_list):
@@ -544,7 +561,9 @@ class TempoTransaction:
         tx.recover_fee_payer()
         tx.validate()
 
-        if tx.encode() != data:
+        if envelope and bytes(tx.sender_address) != claimed:
+            raise ValueError("fee payer envelope sender mismatch")
+        if (tx.encode_fee_payer_envelope() if envelope else tx.encode()) != data:
             raise ValueError("non-canonical transaction encoding")
         return tx
 
@@ -665,6 +684,19 @@ class TempoTransaction:
         return bytes([self.TRANSACTION_TYPE]) + rlp.encode(fields)
 
     def _encode_for_fee_payer_signing(self) -> bytes:
+        return bytes([self.FEE_PAYER_MAGIC_BYTE]) + rlp.encode(self._fee_payer_fields())
+
+    def encode_fee_payer_envelope(self) -> bytes:
+        """Encode a sender-signed 0x78 handoff for a sponsor, not for broadcast."""
+        if not self.awaiting_fee_payer or self.fee_payer_signature is not None:
+            raise ValueError("transaction must be awaiting a fee payer")
+        if self.sender_signature is None:
+            raise ValueError("sender signature is required")
+        fields = self._fee_payer_fields()
+        fields.append(self.sender_signature.to_bytes())
+        return bytes([self.FEE_PAYER_MAGIC_BYTE]) + rlp.encode(fields)
+
+    def _fee_payer_fields(self) -> list:
         self.validate(require_sender=True)
 
         fields = [
@@ -686,7 +718,7 @@ class TempoTransaction:
         if self.key_authorization is not None:
             fields.append(self.key_authorization.as_rlp_payload())
 
-        return bytes([self.FEE_PAYER_MAGIC_BYTE]) + rlp.encode(fields)
+        return fields
 
     def encode(self) -> bytes:
         """Encode complete transaction: ``0x76 || rlp([fields])``."""
