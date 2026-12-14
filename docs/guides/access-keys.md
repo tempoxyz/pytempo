@@ -83,7 +83,7 @@ For on-chain key provisioning via the AccountKeychain precompile, you can restri
 
 ```python
 from pytempo import CallScope, KeyRestrictions, SignatureType
-from pytempo.contracts import AccountKeychain, ALPHA_USD
+from pytempo.contracts import AccountKeychain, PATH_USD
 
 call = AccountKeychain.authorize_key(
     key_id="0xAccessKeyAddress...",
@@ -91,8 +91,8 @@ call = AccountKeychain.authorize_key(
     restrictions=KeyRestrictions(
         expiry=2**64 - 1,
         allowed_calls=[
-            CallScope.transfer(target=ALPHA_USD),
-            CallScope.approve(target=ALPHA_USD),
+            CallScope.transfer(target=PATH_USD),
+            CallScope.approve(target=PATH_USD),
         ],
     ),
 )

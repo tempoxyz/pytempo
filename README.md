@@ -23,13 +23,13 @@ pytempo is the Python SDK for [Tempo](https://tempo.com), a blockchain built for
 pip install "pytempo[web3]"
 ```
 
-This script sends 1 AlphaUSD, a TIP-20 test stablecoin, on Moderato testnet (RPC `https://rpc.moderato.tempo.xyz`, chain ID `42431`). It funds the sender from the testnet faucet first, so any new key works:
+This script sends 1 pathUSD, a TIP-20 stablecoin, on Moderato testnet (RPC `https://rpc.moderato.tempo.xyz`, chain ID `42431`). It funds the sender from the testnet faucet first, so any new key works:
 
 ```python
 import os
 
 from pytempo import TempoTransaction
-from pytempo.contracts import ALPHA_USD, TIP20
+from pytempo.contracts import PATH_USD, TIP20
 from web3 import Web3
 
 # Moderato testnet, chain ID 42431. Mainnet: https://rpc.tempo.xyz, chain ID 4217.
@@ -37,14 +37,14 @@ w3 = Web3(Web3.HTTPProvider("https://rpc.moderato.tempo.xyz"))
 private_key = os.environ["PRIVATE_KEY"]  # 0x-prefixed key of a test account
 account = w3.eth.account.from_key(private_key)
 recipient = w3.eth.account.create().address  # replace with your recipient's address
-alpha_usd = TIP20(ALPHA_USD)  # AlphaUSD, a TIP-20 test stablecoin with 6 decimals
+path_usd = TIP20(PATH_USD)  # pathUSD, a TIP-20 stablecoin with 6 decimals
 
 # Testnet only: fund the account with test stablecoins from the faucet.
 funding = w3.provider.make_request("tempo_fundAddress", [account.address])
 for funding_tx in funding["result"]:
     w3.eth.wait_for_transaction_receipt(funding_tx)
 
-transfer = alpha_usd.transfer(to=recipient, amount=1_000_000)  # 1.00 AlphaUSD
+transfer = path_usd.transfer(to=recipient, amount=1_000_000)  # 1.00 pathUSD
 
 # Estimate gas: an account's first transaction also pays to create the account.
 draft = TempoTransaction.create(calls=(transfer,))
@@ -57,15 +57,15 @@ tx = TempoTransaction.create(
     max_fee_per_gas=w3.eth.gas_price * 2,
     max_priority_fee_per_gas=w3.eth.gas_price,
     nonce=w3.eth.get_transaction_count(account.address),
-    fee_token=ALPHA_USD,
+    fee_token=PATH_USD,
     calls=(transfer,),
 )
 tx_hash = w3.eth.send_raw_transaction(tx.sign(private_key).encode())
 receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
 
-balance = alpha_usd.balance_of(w3, account=recipient)
+balance = path_usd.balance_of(w3, account=recipient)
 print(f"https://explore.testnet.tempo.xyz/tx/0x{tx_hash.hex()} status={receipt.status}")
-print(f"Recipient balance: {balance / 1e6} AlphaUSD")
+print(f"Recipient balance: {balance / 1e6} pathUSD")
 ```
 
 Run it with a new test key:
@@ -99,8 +99,10 @@ Use the built-in typed helpers for Tempo precompiles — no ABI knowledge needed
 
 ```python
 from pytempo import TempoTransaction
-from pytempo.contracts import TIP20, StablecoinDEX, ALPHA_USD, BETA_USD
+from pytempo.contracts import TIP20, StablecoinDEX, PATH_USD
 from web3 import Web3
+
+OUSD = "0x20c0000000000000000000006a37DA5C996874BE"  # OUSD, quoted in pathUSD
 
 w3 = Web3(Web3.HTTPProvider("https://rpc.moderato.tempo.xyz"))
 
@@ -113,8 +115,8 @@ tx = TempoTransaction.create(
     max_priority_fee_per_gas=1_000_000_000,
     nonce=0,
     calls=(
-        TIP20(ALPHA_USD).approve(spender=StablecoinDEX.ADDRESS, amount=10**18),
-        StablecoinDEX.place(token=BETA_USD, amount=100_000_000, is_bid=True, tick=10),
+        TIP20(PATH_USD).approve(spender=StablecoinDEX.ADDRESS, amount=10**18),
+        StablecoinDEX.place(token=OUSD, amount=100_000_000, is_bid=True, tick=10),
     ),
 )
 signed_tx = tx.sign("0xYourPrivateKey...")
@@ -148,13 +150,13 @@ tx_hash = w3.eth.send_raw_transaction(signed_tx.encode())
 ### Custom Fee Tokens (v0.2.1+)
 
 ```python
-from pytempo.contracts import BETA_USD
+from pytempo.contracts import PATH_USD
 
 tx = TempoTransaction.create(
     chain_id=42431,
     gas_limit=100_000,
     max_fee_per_gas=2_000_000_000,
-    fee_token=BETA_USD,
+    fee_token=PATH_USD,
     calls=(Call.create(to="0xRecipient...", value=1000),),
 )
 ```

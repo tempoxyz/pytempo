@@ -62,13 +62,13 @@ tx = TempoTransaction.create(
 Pay gas fees in a supported ERC-20 token:
 
 ```python
-from pytempo.contracts import ALPHA_USD
+from pytempo.contracts import PATH_USD
 
 tx = TempoTransaction.create(
     chain_id=42429,
     gas_limit=100_000,
     max_fee_per_gas=2_000_000_000,
-    fee_token=ALPHA_USD,
+    fee_token=PATH_USD,
     calls=(Call.create(to="0xRecipient...", value=1000),),
 )
 ```

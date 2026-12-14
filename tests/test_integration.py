@@ -7,7 +7,7 @@ Coverage parity with tempo-foundry's tempo-check.sh:
 - Node connectivity
 - Transaction creation/signing/encoding
 - Transaction submission with funding via tempo_fundAddress RPC
-- Fee token transactions (AlphaUSD, BetaUSD, ThetaUSD)
+- Fee token transactions (OUSD on testnet; AlphaUSD, BetaUSD, ThetaUSD on devnet)
 - 2D nonces (nonce_key)
 - Expiring nonces (valid_before, valid_after)
 - Access keys (keychain signing)
@@ -21,6 +21,7 @@ import time
 
 import pytest
 from eth_account import Account
+from eth_utils import to_checksum_address
 from web3 import Web3
 from web3.logs import DISCARD
 
@@ -49,10 +50,16 @@ from pytempo.contracts import (
 # Gas limits for AA transactions (higher intrinsic gas due to account abstraction)
 BASE_GAS_LIMIT = 300_000
 HIGH_GAS_LIMIT = 500_000
+# Placing an OUSD ask on testnet uses about 1.35M gas.
+DEX_GAS_LIMIT = 2_000_000
 
 # Placeholder destination for offline transaction tests only.
 TEST_ADDRESS = "0x0000000000000000000000000000000000001234"
 COUNTER_INCREMENT = bytes.fromhex("d09de08a")  # increment() selector
+
+# The testnet (moderato) faucet funds only pathUSD and OUSD.
+MODERATO_CHAIN_ID = 42431
+OUSD = to_checksum_address("0x20c0000000000000000000006a37da5c996874be")
 
 # Skip all tests if TEMPO_RPC_URL is not set
 pytestmark = pytest.mark.skipif(
@@ -87,6 +94,18 @@ def is_t2():
 def chain_id(w3):
     """Get the chain ID from the connected node."""
     return w3.eth.chain_id
+
+
+@pytest.fixture(scope="module")
+def stablecoins(chain_id):
+    """Faucet-funded stablecoins other than pathUSD on the connected network.
+
+    The testnet (moderato) faucet funds only pathUSD and OUSD. Devnet faucets
+    also fund AlphaUSD, BetaUSD, and ThetaUSD.
+    """
+    if chain_id == MODERATO_CHAIN_ID:
+        return [OUSD]
+    return [ALPHA_USD, BETA_USD, THETA_USD]
 
 
 @pytest.fixture(scope="class")
@@ -318,23 +337,24 @@ class TestT8Smoke:
         assert public_keys or epoch == 0
         assert all(isinstance(key, bytes) and len(key) == 32 for key in public_keys)
 
-    def test_stablecoin_dex_place_and_cancel(self, w3, chain_id, funded_account):
+    def test_stablecoin_dex_place_and_cancel(
+        self, w3, chain_id, funded_account, stablecoins
+    ):
         """Place and cancel an ask without requiring seeded swap liquidity."""
+        token = stablecoins[0]
         max_fee, priority_fee = get_gas_params(w3)
         nonce = w3.eth.get_transaction_count(funded_account.address)
 
         tx = TempoTransaction.create(
             chain_id=chain_id,
             nonce=nonce,
-            gas_limit=HIGH_GAS_LIMIT,
+            gas_limit=DEX_GAS_LIMIT,
             max_fee_per_gas=max_fee,
             max_priority_fee_per_gas=priority_fee,
             calls=(
-                TIP20(BETA_USD).approve(
-                    spender=StablecoinDEX.ADDRESS, amount=100_000_000
-                ),
+                TIP20(token).approve(spender=StablecoinDEX.ADDRESS, amount=100_000_000),
                 StablecoinDEX.place(
-                    token=BETA_USD, amount=100_000_000, is_bid=False, tick=10
+                    token=token, amount=100_000_000, is_bid=False, tick=10
                 ),
             ),
         )
@@ -349,12 +369,12 @@ class TestT8Smoke:
         cancel_tx = TempoTransaction.create(
             chain_id=chain_id,
             nonce=w3.eth.get_transaction_count(funded_account.address),
-            gas_limit=HIGH_GAS_LIMIT,
+            gas_limit=DEX_GAS_LIMIT,
             max_fee_per_gas=max_fee,
             max_priority_fee_per_gas=priority_fee,
             calls=(
                 StablecoinDEX.cancel(order_id=events[0]["args"]["orderId"]),
-                StablecoinDEX.withdraw(token=BETA_USD, amount=100_000_000),
+                StablecoinDEX.withdraw(token=token, amount=100_000_000),
             ),
         )
         signed_cancel = cancel_tx.sign(funded_account.key.hex())
@@ -365,11 +385,13 @@ class TestT8Smoke:
 class TestFeeTokens:
     """Test fee token operations (tempo-check.sh fee token tests)."""
 
-    def test_send_with_fee_tokens(self, w3, chain_id, funded_account, counter_contract):
-        """Test transactions using genesis-seeded fee token liquidity."""
+    def test_send_with_fee_tokens(
+        self, w3, chain_id, funded_account, counter_contract, stablecoins
+    ):
+        """Test transactions paying fees in each faucet-funded stablecoin."""
         max_fee, priority_fee = get_gas_params(w3)
 
-        for token in [ALPHA_USD, BETA_USD, THETA_USD]:
+        for token in stablecoins:
             nonce = w3.eth.get_transaction_count(funded_account.address)
 
             tx = TempoTransaction.create(
@@ -837,7 +859,7 @@ class TestDEXOperations:
 class TestSetUserFeeToken:
     """Test setting user's default fee token."""
 
-    def test_set_user_fee_token(self, w3, chain_id, funded_account):
+    def test_set_user_fee_token(self, w3, chain_id, funded_account, stablecoins):
         """Test setting and resetting user's default fee token."""
         max_fee, priority_fee = get_gas_params(w3)
 
@@ -849,7 +871,7 @@ class TestSetUserFeeToken:
             gas_limit=600_000,
             max_fee_per_gas=max_fee,
             max_priority_fee_per_gas=priority_fee,
-            calls=(FeeManager.set_user_token(token=BETA_USD),),
+            calls=(FeeManager.set_user_token(token=stablecoins[0]),),
         )
         signed = tx1.sign(funded_account.key.hex())
         receipt = send_tx(w3, signed)

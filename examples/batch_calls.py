@@ -30,7 +30,7 @@ tx = TempoTransaction.create(
     max_fee_per_gas=w3.eth.gas_price * 2 if w3.eth.gas_price else 2_000_000_000,
     max_priority_fee_per_gas=w3.eth.gas_price if w3.eth.gas_price else 2_000_000_000,
     nonce=w3.eth.get_transaction_count(account.address),
-    fee_token="0x20c0000000000000000000000000000000000001",
+    fee_token="0x20c0000000000000000000000000000000000000",  # pathUSD
     calls=(
         Call.create(to="0xF0109fC8DF283027b6285cc889F5aA624EaC1F55", value=0),
         Call.create(to="0xF0109fC8DF283027b6285cc889F5aA624EaC1F55", value=0),
